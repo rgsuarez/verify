@@ -1,0 +1,37 @@
+{
+  "version": "1",
+  "project_id": "my-shop",
+  "site": {
+    "name": "Example Shop",
+    "description": "E-commerce site with product pages and Stripe-powered checkout."
+  },
+  "envs": {
+    "prod": { "base_url": "https://shop.example.com" }
+  },
+  "routes": ["/", "/products/sample", "/checkout"],
+  "viewports": ["desktop", "mobile"],
+  "expectations": {
+    "forbidden_text": ["{{", "undefined"],
+    "canonical_hosts": ["shop.example.com"],
+    "stripe": {
+      "test_checkout": {
+        "enabled": true,
+        "route": "/checkout",
+        "success_criterion": { "kind": "url", "value": "/thank-you" },
+        "test_card": "success",
+        "publishable_key": "${STRIPE_TEST_PUBLISHABLE_KEY}",
+        "secret_key": "${STRIPE_TEST_SECRET_KEY}"
+      }
+    }
+  },
+  "performance": {
+    "lcp_ms": 3000,
+    "cls": 0.1,
+    "seo_score": 90
+  },
+  "visual_regression": {
+    "enabled": false,
+    "threshold": 0.2,
+    "baseline_dir": ".verify/baselines"
+  }
+}

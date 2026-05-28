@@ -1,0 +1,328 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rgsuarez/verify/schemas/report.schema.json",
+  "title": "verify report",
+  "description": "Output of `verify run`. The wire protocol between verify and all consumers (agents, humans, CI). Locked at v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "project_id",
+    "env",
+    "started_at",
+    "ended_at",
+    "duration_ms",
+    "status",
+    "summary",
+    "checks",
+    "fingerprint",
+    "artifacts_dir"
+  ],
+  "properties": {
+    "version": {
+      "description": "Report schema version. Locked at '1'.",
+      "const": "1"
+    },
+    "project_id": {
+      "description": "Project identifier (copy of manifest.project_id).",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "env": {
+      "description": "Environment name that was run (prod/staging/etc).",
+      "type": "string",
+      "minLength": 1
+    },
+    "base_url": {
+      "description": "Base URL that was tested (copy of manifest.envs[env].base_url).",
+      "type": "string",
+      "format": "uri"
+    },
+    "started_at": {
+      "description": "ISO-8601 UTC timestamp when the run began.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "ended_at": {
+      "description": "ISO-8601 UTC timestamp when the run ended (whether PASS, FAIL, or ERROR).",
+      "type": "string",
+      "format": "date-time"
+    },
+    "duration_ms": {
+      "description": "ended_at - started_at in milliseconds.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "status": {
+      "description": "Aggregate status (coherence contract v0.11.1+). Status and exit code agree by construction: PASS=exit 0 (every check PASSed/SKIPped). PASS_WITH_WARNINGS=exit 0 (some FAILed but all below --fail-on-tier or downgraded via tier_overrides; consumer's gate passed). FAIL=exit 1 (at least one blocking FAIL at or above the gate). ERROR=exit 2 (verify itself couldn't complete). Consumers should read EITHER status OR exit code, not both — they encode the same decision.",
+      "enum": ["PASS", "PASS_WITH_WARNINGS", "FAIL", "ERROR"]
+    },
+    "regression": {
+      "description": "True when the previous run for this project_id was PASS and this one is FAIL. Set by orchestrator by comparing to runs/<project>/latest/ before writing.",
+      "type": "boolean"
+    },
+    "infra_retries": {
+      "description": "Infrastructure-flake retry counters. Present only when at least one retry was consumed during the run. attempted = total retries consumed across all routes. succeeded = retries that eventually returned a clean result.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempted", "succeeded"],
+      "properties": {
+        "attempted": { "type": "integer", "minimum": 0 },
+        "succeeded": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "diff": {
+      "description": "Per-finding diff vs. previous run. Omitted on first run.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["against_run", "new", "persisting", "resolved", "regressed", "resolved_issues"],
+      "properties": {
+        "against_run": {
+          "description": "ISO timestamp of the prior run compared against. Null on first run or unreadable prior.",
+          "type": ["string", "null"]
+        },
+        "new": { "type": "integer", "minimum": 0 },
+        "persisting": { "type": "integer", "minimum": 0 },
+        "resolved": { "type": "integer", "minimum": 0 },
+        "regressed": { "type": "integer", "minimum": 0 },
+        "resolved_issues": {
+          "description": "Issues present in the prior run but absent in this one. Synthesized here because no current check owns them.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Issue" }
+        }
+      }
+    },
+    "summary": {
+      "description": "Aggregate counts for quick consumption.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checks_run",
+        "checks_passed",
+        "checks_failed",
+        "checks_error",
+        "checks_skipped",
+        "routes_checked",
+        "viewports_checked"
+      ],
+      "properties": {
+        "checks_run": { "type": "integer", "minimum": 0 },
+        "checks_passed": { "type": "integer", "minimum": 0 },
+        "checks_failed": { "type": "integer", "minimum": 0 },
+        "checks_error": { "type": "integer", "minimum": 0 },
+        "checks_skipped": { "type": "integer", "minimum": 0 },
+        "routes_checked": { "type": "integer", "minimum": 0 },
+        "viewports_checked": { "type": "integer", "minimum": 0 },
+        "failed_by_tier": {
+          "description": "Count of FAILed checks bucketed by business-impact tier. Additive, optional.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["P0", "P1", "P2", "P3", "P4"],
+          "properties": {
+            "P0": { "type": "integer", "minimum": 0 },
+            "P1": { "type": "integer", "minimum": 0 },
+            "P2": { "type": "integer", "minimum": 0 },
+            "P3": { "type": "integer", "minimum": 0 },
+            "P4": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "browsers_checked": {
+          "description": "Number of browser engines executed (>=1). Additive, optional.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "gate_tripped": {
+          "description": "True when report.status === 'FAIL' — boolean shorthand for consumers who prefer not to enum-compare. Additive, optional. (v0.11.1+)",
+          "type": "boolean"
+        },
+        "tolerated_warnings": {
+          "description": "Count of FAILed checks tolerated below --fail-on-tier or via tier_overrides. Non-zero implies status === 'PASS_WITH_WARNINGS'. Additive, optional. (v0.11.1+)",
+          "type": "integer",
+          "minimum": 0
+        },
+        "diagnosis_total_cost_usd": {
+          "description": "Sum of cost_usd across all check diagnoses fired during this run. Absent or 0 when no diagnosis fired or all hit cache. Sourced from the Claude Code CLI envelope's total_cost_usd. Additive, optional. (v0.17.1+)",
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "checks": {
+      "description": "Per-check aggregate result. A check that ran against multiple (route × viewport) pairs is represented by a single entry with issues[] covering each failing pair.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "issues", "evidence", "duration_ms"],
+        "properties": {
+          "id": {
+            "description": "Stable check identifier (kebab-case, matches filename in src/checks/).",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "status": {
+            "description": "PASS / FAIL / ERROR / SKIP. ERROR means the check threw unexpectedly (distinct from FAIL which is the check's own failure signal).",
+            "enum": ["PASS", "FAIL", "ERROR", "SKIP"]
+          },
+          "tier": {
+            "description": "Business-impact tier the check declares. P0 (revenue blocker) through P4 (cosmetic). Used by --fail-on-tier CLI gate and summary.failed_by_tier aggregation.",
+            "enum": ["P0", "P1", "P2", "P3", "P4"]
+          },
+          "issues": {
+            "description": "Zero or more issues found. Empty on PASS. May be populated on SKIP to explain why (e.g., 'baseline missing — rerun with --baseline-update').",
+            "type": "array",
+            "items": { "$ref": "#/$defs/Issue" }
+          },
+          "suppressed_issue_count": {
+            "description": "Number of issues that WOULD have failed this check but matched a manifest suppressions[] entry. Logged for auditability.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "evidence": {
+            "description": "Map of evidence kind → path relative to report.artifacts_dir.",
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "duration_ms": {
+            "description": "Total time spent in this check across all (route × viewport) pairs.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "details": {
+            "description": "Arbitrary check-specific structured detail (e.g., Lighthouse scores, GA4 tid values observed). Informational; agents should not depend on exact shape across check versions.",
+            "type": "object"
+          },
+          "diagnosis": {
+            "description": "AI-assisted root-cause analysis. Advisory only — check status is authoritative. Present when manifest.diagnosis.enabled is true and the check FAILed.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["root_cause", "likely_file_paths", "suggested_fix", "confidence"],
+            "properties": {
+              "root_cause": { "type": "string", "minLength": 1 },
+              "likely_file_paths": { "type": "array", "items": { "type": "string" } },
+              "suggested_fix": { "type": "string", "minLength": 1 },
+              "confidence": { "enum": ["low", "medium", "high"] },
+              "notes": { "type": "string" },
+              "model_version": { "type": "string" },
+              "generated_at": { "type": "string", "format": "date-time" },
+              "cost_usd": {
+                "description": "USD spend on the Anthropic API call that generated this diagnosis. Sourced from the Claude Code CLI envelope's total_cost_usd. Absent on cache hits (no new API call). Additive, optional. (v0.17.1+)",
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "fingerprint": {
+      "description": "Deterministic hash: 'verify:{project_id}:{env}:{sorted failed check_ids joined with comma}'. Empty-failure-set on PASS still includes the prefix (e.g., 'verify:my-app:prod:'). Stable across runs for incident-tracking integrations.",
+      "type": "string",
+      "pattern": "^verify:[a-z0-9][a-z0-9-]*:[^:]+:[a-z0-9,-]*$"
+    },
+    "artifacts_dir": {
+      "description": "Path (absolute or relative to cwd) where screenshots, traces, HARs, Lighthouse JSON, and visual diffs were written. Immutable for this run.",
+      "type": "string",
+      "minLength": 1
+    },
+    "verify_version": {
+      "description": "Version of verify that produced this report. Useful for debugging report-shape regressions.",
+      "type": "string"
+    },
+    "runner_host": {
+      "description": "Hostname of the machine that executed the run.",
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "Issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["route", "message"],
+      "properties": {
+        "route": {
+          "description": "Route path where the issue was observed. For viewport-agnostic checks (robots-sitemap), use '/'.",
+          "type": "string"
+        },
+        "viewport": {
+          "description": "Viewport where observed. Omit for viewport-agnostic checks.",
+          "enum": ["desktop", "mobile"]
+        },
+        "browser": {
+          "description": "Browser engine where the issue surfaced. Absent = chromium (back-compat).",
+          "enum": ["chromium", "firefox", "webkit"]
+        },
+        "message": {
+          "description": "Human-readable description of what went wrong. Keep concise; put details in `location` or attached evidence.",
+          "type": "string",
+          "minLength": 1
+        },
+        "location": {
+          "description": "Specific locator: DOM selector, URL, line number, or file path. Agents can use this to target fixes.",
+          "type": "string"
+        },
+        "severity": {
+          "description": "Semantic severity. Checks default to 'error'. 'warning' for non-fail informational issues (uncommon — prefer FAIL or don't report).",
+          "enum": ["error", "warning"],
+          "default": "error"
+        },
+        "snippet": {
+          "description": "Small excerpt of the offending content (log line, DOM excerpt, etc.). Truncated if long.",
+          "type": "string"
+        },
+        "stage": {
+          "description": "v0.14.0+. When the issue originated from console-errors, classifies WHEN the error fired relative to scripted interaction. mount = pre-first-interaction (white-screen class); interaction = during a scripted click/fill/submit; warning = recoverable. Drives tier via expectations.console_errors.tier_by_stage.",
+          "enum": ["mount", "interaction", "warning"]
+        },
+        "name": {
+          "description": "v0.14.0+. Error constructor name (e.g., 'TypeError', 'ReferenceError', 'RendererCrash').",
+          "type": "string"
+        },
+        "stack": {
+          "description": "v0.14.0+. Source-map-resolved frames (or raw, when resolution failed). Capped per-issue at expectations.console_errors.max_frames (default 40).",
+          "type": "array",
+          "items": { "$ref": "#/$defs/StackFrame" }
+        },
+        "stack_raw": {
+          "description": "v0.14.0+. Original unparsed stack string. Useful when source-map resolution misses some frames.",
+          "type": "string"
+        },
+        "diff_status": {
+          "description": "Per-issue diff status vs. previous run. NEW = new this run. PERSISTING = present in prior run. RESOLVED = in prior run, not this one (appears only on report.diff.resolved_issues). REGRESSED = NEW on a check that was PASS in the prior run.",
+          "enum": ["NEW", "PERSISTING", "RESOLVED", "REGRESSED"]
+        }
+      }
+    },
+    "StackFrame": {
+      "description": "v0.14.0+. Single resolved (or raw) stack frame attached to a console-errors issue.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "line"],
+      "properties": {
+        "file": {
+          "description": "Resolved file path (when source_mapped) or raw script URL.",
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "description": "Line number (1-based when source_mapped, raw otherwise).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "column": {
+          "description": "Column number when known.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "function": {
+          "description": "Function or method name when extractable.",
+          "type": "string"
+        },
+        "source_mapped": {
+          "description": "true = frame was resolved against a served .map file. false/absent = raw minified frame.",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

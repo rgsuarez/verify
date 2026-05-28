@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+import("../dist/cli.js").catch((err) => {
+  process.stderr.write(`failed to load verify CLI: ${err}\n`);
+  process.stderr.write("did you run 'npm run build'?\n");
+  process.exit(2);
+});

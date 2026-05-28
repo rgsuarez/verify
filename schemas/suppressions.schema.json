@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/rgsuarez/verify/main/schemas/suppressions.schema.json",
+  "title": "verify suppressions file",
+  "description": "Optional `.verify-suppress.json` at consumer repo root. Loaded at runtime and merged into manifest.suppressions[]. Each entry suppresses one or more issues from a specific check, scoped optionally by route/viewport/pattern, with a required reason. Same shape as manifest.suppressions[] entries — kept here as a standalone schema so suppressions can evolve in their own file ergonomically.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "suppressions"],
+  "properties": {
+    "version": {
+      "description": "Suppressions schema version. Locked at '1' for now.",
+      "const": "1"
+    },
+    "suppressions": {
+      "description": "Array of suppression entries. Each must declare a check_id, a pattern to match against issue messages, and a reason (>= 10 chars) explaining why the suppression exists. Optional: route, viewport, expires (ISO-8601 date).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check_id", "pattern", "reason"],
+        "properties": {
+          "check_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "route": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "viewport": {
+            "enum": ["desktop", "mobile"]
+          },
+          "pattern": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10
+          },
+          "expires": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      }
+    }
+  }
+}

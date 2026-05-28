@@ -1,0 +1,44 @@
+# Build artifacts
+dist/
+*.tsbuildinfo
+
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Run artifacts (per-project, per-timestamp)
+runs/
+.verify-local/
+
+# Playwright
+.playwright-mcp/
+playwright-report/
+test-results/
+*.trace.zip
+
+# Test coverage
+coverage/
+*.tsbuildinfo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Secrets — never commit. Use env vars via your shell or CI secret store.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Lockfile noise — keep package-lock but not yarn.lock if we ever try yarn
+yarn.lock
+pnpm-lock.yaml

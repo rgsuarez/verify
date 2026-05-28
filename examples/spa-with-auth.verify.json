@@ -1,0 +1,33 @@
+{
+  "version": "1",
+  "project_id": "my-spa-app",
+  "site": {
+    "name": "Example SPA",
+    "description": "Single-page app with form authentication and a protected dashboard."
+  },
+  "envs": {
+    "prod": { "base_url": "https://app.example.com" }
+  },
+  "routes": ["/", "/login", "/about"],
+  "viewports": ["desktop", "mobile"],
+  "auth": {
+    "type": "form",
+    "email": "${VERIFY_AUTH_EMAIL}",
+    "password": "${VERIFY_AUTH_PASSWORD}",
+    "login_url": "/login",
+    "success_selector": "[data-testid=user-menu]",
+    "persist_session": true,
+    "protected_routes": ["/dashboard", "/account"]
+  },
+  "expectations": {
+    "forbidden_text": ["{{", "undefined"],
+    "console_errors": {
+      "enabled": true,
+      "tier_by_stage": { "mount": "P0", "interaction": "P1", "warning": "P2" }
+    }
+  },
+  "performance": {
+    "lcp_ms": 3500,
+    "cls": 0.1
+  }
+}

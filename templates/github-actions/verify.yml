@@ -1,0 +1,119 @@
+# verify — post-deploy QA gate
+#
+# Dropped into <consumer>/.github/workflows/verify.yml by
+# `npx verify init --with-ci`.
+#
+# Triggers on completion of any common deploy workflow. Runs verify against
+# the deployed environment. FAIL fails this workflow (blocking any dependent
+# "marked complete" step in the consumer's process). PASS is the only
+# completion signal.
+#
+# Secrets:
+#   verify's manifest uses ${ENV_VAR} interpolation for any sensitive value
+#   (auth credentials, Stripe keys, etc.). Configure the matching repo /
+#   org secrets and wire them into the `env:` block below.
+name: verify
+on:
+  # Fire after any recognized deploy workflow completes successfully.
+  # IMPORTANT: `workflow_run.workflows` matches the workflow's `name:` field,
+  # not the filename. Replace this list with your actual deploy workflow
+  # names. Common examples below.
+  workflow_run:
+    workflows:
+      - deploy
+      - Deploy
+      - Deploy Marketing Site
+      - Deploy Production
+      - Deploy to S3 + CloudFront
+      - deploy-marketing
+      - deploy-frontend
+      - deploy-static-sites
+    types: [completed]
+  # Allow manual runs against any env for ad-hoc checks.
+  workflow_dispatch:
+    inputs:
+      env:
+        description: "Environment to verify (must match a key in .verify.json envs)"
+        required: true
+        default: prod
+      checks:
+        description: "Comma-separated check IDs to run (empty = all)"
+        required: false
+        default: ""
+
+# Cap concurrency so re-triggered deploys supersede in-flight runs.
+concurrency:
+  group: verify-${{ github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    # Skip when the upstream deploy itself failed — no point verifying a
+    # failed deploy; the deploy job already flagged it.
+    if: >-
+      ${{
+        github.event_name == 'workflow_dispatch' ||
+        github.event.workflow_run.conclusion == 'success'
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Needed for upload-artifact + commenting back if a PR-integration step
+      # is added later.
+      actions: read
+    steps:
+      - name: Checkout consumer repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install Playwright Chromium (+ system deps)
+        run: npx -y playwright@1 install --with-deps chromium
+
+      - name: Run verify
+        id: run
+        env:
+          # AI diagnosis requires a Claude OAuth / API credential source.
+          # Leave unset to skip — verify degrades gracefully (no diagnosis,
+          # check status still authoritative).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Wire any ${ENV_VAR} placeholders from your .verify.json here,
+          # for example:
+          # VERIFY_AUTH_EMAIL: ${{ secrets.VERIFY_AUTH_EMAIL }}
+          # VERIFY_AUTH_PASSWORD: ${{ secrets.VERIFY_AUTH_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ENV_INPUT="${{ github.event.inputs.env || 'prod' }}"
+          CHECKS_INPUT="${{ github.event.inputs.checks || '' }}"
+          CHECKS_FLAG=""
+          if [ -n "$CHECKS_INPUT" ]; then
+            CHECKS_FLAG="--checks $CHECKS_INPUT"
+          fi
+          echo "::group::verify run --env $ENV_INPUT $CHECKS_FLAG"
+          npx verify run --env "$ENV_INPUT" $CHECKS_FLAG
+          echo "::endgroup::"
+
+      - name: Emit briefing to job summary
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -d runs ]; then
+            npx verify briefing --format markdown >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+
+      - name: Upload run artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-run-${{ github.run_id }}
+          path: |
+            runs/**/latest/report.json
+            runs/**/latest/traces/
+            runs/**/latest/screenshots/
+          if-no-files-found: warn
+          retention-days: 30

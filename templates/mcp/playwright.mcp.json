@@ -1,0 +1,17 @@
+{
+  "_comment": "Ad-hoc Playwright MCP for interactive browser automation from Claude Code. SEPARATE from the verify runner — drop this when you want agents to drive a browser outside the verify check pipeline.",
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "@playwright/mcp",
+        "--headless",
+        "--browser", "chromium",
+        "--caps", "vision,devtools",
+        "--viewport-size", "1280x720",
+        "--ignore-https-errors",
+        "--no-sandbox"
+      ]
+    }
+  }
+}

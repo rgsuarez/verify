@@ -1,0 +1,955 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rgsuarez/verify/schemas/manifest.schema.json",
+  "title": "verify manifest",
+  "description": "Per-project QA/QC manifest consumed by `verify run`. Locked at v1 — breaking changes require major version bump and a migration doc.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "project_id", "envs", "routes"],
+  "properties": {
+    "version": {
+      "description": "Manifest schema version. Locked at '1'. Future breaking changes use '2' and ship alongside a migration playbook.",
+      "const": "1"
+    },
+    "project_id": {
+      "description": "Stable project identifier used for run directory layout, fingerprint scope, and audit-log routing. Lowercase alphanumeric with hyphens.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "site": {
+      "description": "Optional site metadata. Informational only — not consumed by any check.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "envs": {
+      "description": "Environment targets. Keyed by environment name (conventionally 'prod', 'staging', 'local'). --env flag selects one. Multiple envs with different base_urls support multi-surface sites (e.g., marketing + portal + admin on separate origins).",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["base_url"],
+        "properties": {
+          "base_url": {
+            "description": "Origin (scheme + host + optional port). No trailing slash. Routes append to this.",
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://[^/]+(:[0-9]+)?$"
+          },
+          "api_base_url": {
+            "description": "v0.14.1+. Optional API origin for this env. Consumed by cors-preflight probes via {env.api_base_url} template substitution. Distinct from manifest.api.contracts[].base_url. Origin only — no path.",
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://[^/]+(:[0-9]+)?$"
+          },
+          "extra_headers": {
+            "description": "Headers injected on every request in this env. For feature flags, auth bypass in staging, etc.",
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "routes": {
+            "description": "Per-env route override. When present, used instead of manifest.routes for this env. Enables multi-surface sites where each env (marketing / portal / admin) has its own route list on its own origin.",
+            "type": "array",
+            "items": { "type": "string", "pattern": "^/" },
+            "uniqueItems": true,
+            "minItems": 1
+          },
+          "auth": {
+            "description": "Per-env auth override. When present, used instead of manifest.auth for this env. Enables multi-surface sites where each surface has its own Cognito pool / login URL / credentials (e.g., a customer portal and an admin console with distinct identity stores). Matches the same shape as manifest.auth.",
+            "$ref": "#/properties/auth"
+          }
+        }
+      }
+    },
+    "routes": {
+      "description": "Default route paths (relative to the active env.base_url). Each env may override via envs[env].routes. Alternative: declare crawl.sitemap_url for bounded sitemap crawl.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^/" },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "viewports": {
+      "description": "Viewport presets. Defaults to ['desktop']. 'desktop' = 1280x720 Chrome UA, 'mobile' = 390x844 iPhone UA.",
+      "type": "array",
+      "items": { "enum": ["desktop", "mobile"] },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "browsers": {
+      "description": "Browser engines to run the full (routes × viewports × checks) matrix against. Default ['chromium'] — unchanged behavior for existing consumers. Add 'webkit' to catch Safari-only rendering bugs, 'firefox' for Gecko coverage. Multi-browser runs tag per-issue engine in the report.",
+      "type": "array",
+      "items": { "enum": ["chromium", "firefox", "webkit"] },
+      "uniqueItems": true,
+      "minItems": 1
+    },
+    "consent": {
+      "description": "Cookie/consent banner auto-dismissal. REQUIRED if the site has a banner AND ga4-firing/google-ads-firing checks must pass — analytics fire only after consent.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "selector": {
+          "description": "Playwright locator (CSS, text, or combined) that matches the accept/dismiss control.",
+          "type": "string",
+          "minLength": 1
+        },
+        "wait_ms": {
+          "description": "Milliseconds to wait for the selector before giving up. Default 2000.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30000,
+          "default": 2000
+        },
+        "required": {
+          "description": "If true, a missing banner fails the run (use when site is EU/CA and banner presence is contractually required). Default false.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "expectations": {
+      "description": "Per-project expectations. All fields optional.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ga4_ids": {
+          "description": "GA4 measurement IDs that MUST fire on every route. Each must match pattern G-XXXXXXXXXX.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^G-[A-Z0-9]{6,}$" },
+          "uniqueItems": true
+        },
+        "google_ads_ids": {
+          "description": "Google Ads conversion IDs that MUST fire. Pattern AW-XXXXXXXXX.",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^AW-[0-9]{6,}$" },
+          "uniqueItems": true
+        },
+        "forbidden_text": {
+          "description": "Strings/patterns that MUST NOT appear in visible text or attributes. Literal by default; wrap in /.../ for regex.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "required_text": {
+          "description": "Strings that MUST appear somewhere in the page (visible text). Literal only.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "canonical_hosts": {
+          "description": "Allowlist of hosts that may appear in <link rel=canonical>. Catches copy-paste errors across clients.",
+          "type": "array",
+          "items": { "type": "string", "format": "hostname" },
+          "uniqueItems": true
+        },
+        "accessibility": {
+          "description": "Deep accessibility audit config. Uses axe-core rules engine (Deque). Findings at/above impact_threshold are errors; below are warnings.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tags": {
+              "description": "WCAG/axe tags to enable. Default ['wcag2a','wcag2aa'] — baseline compliance.",
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "impact_threshold": {
+              "description": "Impact level at/above which violations are errors. Default 'serious'.",
+              "enum": ["minor", "moderate", "serious", "critical"]
+            },
+            "disabled_rules": {
+              "description": "Axe rule ids to explicitly disable (beyond tag filtering).",
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "security_headers": {
+          "description": "Security response-header audit. Headers read from main-document response (no extra roundtrip).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "required": {
+              "description": "Lowercase header names that MUST be present. Default: strict-transport-security, x-frame-options, x-content-type-options, referrer-policy, permissions-policy.",
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "forbidden": {
+              "description": "Lowercase header names that MUST NOT be present. Default: x-powered-by, server.",
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "csp_mode": {
+              "description": "'strict' = missing CSP is FAIL; 'advisory' (default) = missing CSP is warning.",
+              "enum": ["strict", "advisory"]
+            }
+          }
+        },
+        "cors": {
+          "description": "Cross-origin request policy verification. Auto-enabled when api.contracts has an origin different from envs.*.base_url.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "description": "Set false to SKIP regardless of origin difference." },
+            "allowed_origin_pattern": {
+              "description": "Web origin (or origins) the API server should allow. Default: env's base_url.",
+              "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+            },
+            "required_methods": {
+              "description": "HTTP methods that must appear in Access-Control-Allow-Methods. Default ['GET','POST'].",
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "required_headers": {
+              "description": "Request headers that must appear in Access-Control-Allow-Headers. Default ['authorization','content-type'].",
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "skip_browser_probe": {
+              "description": "Skip Probe C (in-page real-browser fetch). Default false.",
+              "type": "boolean"
+            }
+          }
+        },
+        "cache_headers": {
+          "description": "Cache-Control audit on static assets. Distinguishes hashed (content-addressed) assets from unhashed.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "hashed_min_max_age_seconds": {
+              "description": "Min max-age (sec) for hashed assets. Default 31536000 (1 year).",
+              "type": "integer",
+              "minimum": 0
+            },
+            "unhashed_min_max_age_seconds": {
+              "description": "Min max-age (sec) for unhashed assets. Default 3600 (1 hour).",
+              "type": "integer",
+              "minimum": 0
+            },
+            "disabled_for_resource_types": {
+              "description": "Resource types to skip entirely. Default: [].",
+              "type": "array",
+              "items": { "enum": ["script", "stylesheet", "image", "font"] }
+            }
+          }
+        },
+        "third_party_resilience": {
+          "description": "Resilience to single-third-party-script failures. OPT-IN — doubles per-route page-load count.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "description": "Default false; opt in deliberately." },
+            "critical_selector": {
+              "description": "CSS selector that should remain present when 3p scripts fail. Default 'h1'.",
+              "type": "string",
+              "minLength": 1
+            },
+            "max_scripts_to_test": {
+              "description": "Cap on cross-origin scripts to test per route. Default 5.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "timeout_ms": {
+              "description": "Total per-route time budget (ms). Default 60000.",
+              "type": "integer",
+              "minimum": 1000
+            },
+            "additional_beacon_hosts": {
+              "description": "Extra host regex patterns to exempt from resilience testing.",
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "dependency_cve": {
+          "description": "Supply-chain CVE audit via OSV.dev. Auto-enabled when package-lock.json exists at cwd.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "description": "Set false to SKIP." },
+            "max_severity": {
+              "description": "Severity bar at-or-above which findings FAIL the check. Default 'high'.",
+              "enum": ["critical", "high", "medium", "low"]
+            },
+            "ignore_dev": {
+              "description": "Skip devDependencies. Default true.",
+              "type": "boolean"
+            },
+            "lockfile_path": {
+              "description": "Path to lockfile relative to cwd. Default 'package-lock.json'.",
+              "type": "string",
+              "minLength": 1
+            },
+            "ignore_cves": {
+              "description": "CVE / GHSA IDs to suppress (known false positives).",
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "retire_js": {
+          "description": "Frontend-loaded JS library CVE scan via retire.js. Complements dependency_cve by inspecting actually-loaded scripts (CDN-pinned, third-party-embedded) — not just package-lock.json. Auto-engages when scripts are loaded.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Set false to SKIP entirely. Default true."
+            },
+            "severity_threshold": {
+              "description": "Severity bar at-or-above which findings FAIL. Below threshold are warnings (visible, non-blocking). Default 'high'.",
+              "enum": ["critical", "high", "medium", "low"]
+            },
+            "ignore_libs": {
+              "description": "Declarative 'lib@version' ignore list — known intentional embeds (e.g., 'jquery@1.7.0' for a pinned vendor portal). Different from suppressions[]: ignore_libs is scope-narrowing; suppressions are finding-level mute with reason. Both flow to suppressed_issue_count.",
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "max_scripts_per_route": {
+              "description": "Cap on scripts scanned per route. Default 50. Prevents pathological pages with hundreds of <script> tags from bloating runtime.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        },
+        "console_errors": {
+          "description": "v0.14.0 — authenticated mount-time hardening. Always-on by default; tunes allowlist + stage→tier map + source-map behavior. The check captures pageerror, console.error, and renderer-crash events; classifies each by stage (mount = pre-first-interaction; interaction = during scripted action; warning = recoverable); applies tier_by_stage; emits source-map-resolved stack frames.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "description": "Default true; set false to SKIP the check entirely.",
+              "type": "boolean",
+              "default": true
+            },
+            "allowlist": {
+              "description": "Allowlist of known-harmless noise. Each entry MUST have an audit-grade reason (>= 10 chars). Mirrors suppressions[] discipline.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["pattern", "reason"],
+                "properties": {
+                  "pattern": {
+                    "description": "Substring or /regex/ matched against the error message.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reason": {
+                    "description": "Audit-grade justification. Reference a ticket if tracked.",
+                    "type": "string",
+                    "minLength": 10
+                  },
+                  "expires": {
+                    "description": "ISO date after which the entry auto-expires (forces reconsideration).",
+                    "type": "string",
+                    "format": "date"
+                  }
+                }
+              }
+            },
+            "tier_by_stage": {
+              "description": "Stage → tier map. Defaults: mount=P0 (white-screen class), interaction=P1, warning=P2.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mount": { "enum": ["P0", "P1", "P2", "P3", "P4"] },
+                "interaction": { "enum": ["P0", "P1", "P2", "P3", "P4"] },
+                "warning": { "enum": ["P0", "P1", "P2", "P3", "P4"] }
+              }
+            },
+            "source_map_resolve": {
+              "description": "Resolve stack frames against served .map files. Default true. CLI override: --no-sourcemap-resolve.",
+              "type": "boolean",
+              "default": true
+            },
+            "max_frames": {
+              "description": "Cap on stack-frame depth captured per error. Default 40.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 40
+            },
+            "capture_renderer_crash": {
+              "description": "Hook page.on('crash') for renderer-process death (OOM, segfault). Default true.",
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "cors_preflight": {
+          "description": "v0.14.1+. Manifest-driven OPTIONS preflight probes against API endpoints. Distinct from expectations.cors (which derives probes from api.contracts[] and uses Playwright Probe C). Designed to catch the eleet-esign HttpMethod.ANY footgun: AWS API Gateway HTTP API routes registered as ANY capture OPTIONS preflights and forward them to a Lambda that doesn't handle OPTIONS — 405 response, browser blocks the cross-origin fetch. Each probe sends OPTIONS with Origin + Access-Control-Request-Method + Access-Control-Request-Headers and asserts the response shape.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["probes"],
+          "properties": {
+            "enabled": {
+              "description": "Default true; set false to SKIP the entire check.",
+              "type": "boolean",
+              "default": true
+            },
+            "probes": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "web_origin", "api_url", "method"],
+                "properties": {
+                  "name": {
+                    "description": "Identifier surfaced in diagnostics + observed_signals.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "web_origin": {
+                    "description": "Web origin sending the cross-origin request. Supports {env.base_url} template substitution.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "api_url": {
+                    "description": "Full API URL to preflight. Supports {env.base_url} and {env.api_base_url} template substitution.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "method": {
+                    "description": "HTTP method that the actual (non-preflight) request would use.",
+                    "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]
+                  },
+                  "headers": {
+                    "description": "Headers (lowercase) the actual request would send. Joined into Access-Control-Request-Headers.",
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "expect": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "status": {
+                        "description": "Allowed response status codes. Default [204, 200].",
+                        "type": "array",
+                        "minItems": 1,
+                        "items": { "type": "integer", "minimum": 100, "maximum": 599 }
+                      },
+                      "access_control_allow_methods_contains": {
+                        "description": "Methods (case-insensitive) that must appear in Access-Control-Allow-Methods.",
+                        "type": "array",
+                        "items": { "type": "string", "minLength": 1 }
+                      },
+                      "access_control_allow_headers_contains": {
+                        "description": "Headers (case-insensitive) that must appear in Access-Control-Allow-Headers.",
+                        "type": "array",
+                        "items": { "type": "string", "minLength": 1 }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "signing_ceremony_happy_path": {
+          "description": "v0.15.0+. End-to-end e-sign ceremony drive against a backend that exposes the eleet-esign Producer API. Allocates a stub ceremony, opens the signer URL in Playwright, drives the UI through to 'signed', asserts the success criterion AND the network ordering invariant (POST /fields MUST precede POST /sign — the eleet-esign 2026-04-24 structural-violation incident). Requires AWS credentials at runtime via the default provider chain. OPT-IN.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["api_base_url", "document_s3_uri"],
+          "properties": {
+            "enabled": {
+              "description": "Default false. Consumers explicitly opt in by setting true.",
+              "type": "boolean",
+              "default": false
+            },
+            "api_base_url": {
+              "description": "Producer API base URL (e.g., https://api.eleet.ai). Origin only — no path.",
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https?://[^/]+(:[0-9]+)?$"
+            },
+            "region": {
+              "description": "AWS region for IAM sigv4 signing. Defaults to AWS_REGION env, then us-east-1.",
+              "type": "string",
+              "minLength": 1
+            },
+            "document_s3_uri": {
+              "description": "S3 URI for the seed document (s3://bucket/key). Upload src/fixtures/ceremony-probe.pdf from the verify package once and reference it here.",
+              "type": "string",
+              "pattern": "^s3://[a-z0-9][a-z0-9.-]*/.+"
+            },
+            "success_selector": {
+              "description": "Selector or text the success step should render. Default `[data-testid='ceremony-success']`.",
+              "type": "string",
+              "minLength": 1
+            },
+            "signer_legal_name": {
+              "description": "Legal name typed into the SIGNATURE input. Default 'Verify Runner Smoke Test'.",
+              "type": "string",
+              "minLength": 1
+            },
+            "timeout_ms": {
+              "description": "Per-check timeout (ms). Default 90_000 (full E2E flow + cleanup).",
+              "type": "integer",
+              "minimum": 5000
+            },
+            "purpose": {
+              "description": "Ceremony 'purpose' tag — defaults to 'verify-smoke'.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "stripe": {
+          "description": "Stripe checkout E2E coverage (v0.13.0). test_checkout auto-enables when Stripe.js is detected; live_checkout is OPT-IN only.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "test_checkout": {
+              "description": "Test-mode E2E coverage. Auto-enabled when js.stripe.com is detected. Zero cost, zero risk.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["route", "success_criterion"],
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Default true if Stripe.js detected; set false to opt-out."
+                },
+                "route": {
+                  "type": "string",
+                  "pattern": "^/",
+                  "description": "Checkout route to navigate; must be in manifest.routes."
+                },
+                "success_criterion": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "value"],
+                  "properties": {
+                    "kind": { "enum": ["selector", "url"] },
+                    "value": { "type": "string", "minLength": 1 }
+                  }
+                },
+                "payment_form_kind": { "enum": ["auto", "card_element", "payment_element", "stripe_checkout"] },
+                "requires_auth": { "type": "boolean" },
+                "cart_setup_url": { "type": "string", "minLength": 1 },
+                "prefill": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": { "type": "string" },
+                    "postal_code": { "type": "string" },
+                    "name": { "type": "string" }
+                  }
+                },
+                "test_card": { "enum": ["success", "insufficient_funds", "generic_decline", "always_3ds"] },
+                "submit_selector": { "type": "string", "minLength": 1 },
+                "timeout_ms": { "type": "integer", "minimum": 1000 },
+                "publishable_key": {
+                  "description": "Stripe test-mode publishable key. Use ${ENV_VAR} placeholders to source from process.env at runtime.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "secret_key": {
+                  "description": "Stripe test-mode secret key (used for API verification). Use ${ENV_VAR} placeholders to source from process.env at runtime.",
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "live_checkout": {
+              "description": "LIVE-mode E2E coverage. Real charge + immediate refund. OPT-IN; requires --allow-live-payments at runtime.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["enabled", "route", "success_criterion", "cost_cents_max", "secret_key", "automation_card"],
+              "properties": {
+                "enabled": { "type": "boolean", "description": "Must be explicitly true to opt in." },
+                "route": { "type": "string", "pattern": "^/" },
+                "success_criterion": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["kind", "value"],
+                  "properties": {
+                    "kind": { "enum": ["selector", "url"] },
+                    "value": { "type": "string", "minLength": 1 }
+                  }
+                },
+                "payment_form_kind": { "enum": ["auto", "card_element", "payment_element", "stripe_checkout"] },
+                "requires_auth": { "type": "boolean" },
+                "cart_setup_url": { "type": "string", "minLength": 1 },
+                "prefill": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": { "type": "string" },
+                    "postal_code": { "type": "string" },
+                    "name": { "type": "string" }
+                  }
+                },
+                "submit_selector": { "type": "string", "minLength": 1 },
+                "timeout_ms": { "type": "integer", "minimum": 1000 },
+                "cost_cents": {
+                  "type": "integer",
+                  "minimum": 50,
+                  "description": "Charge amount in cents. Default 100 ($1.00)."
+                },
+                "cost_cents_max": {
+                  "type": "integer",
+                  "minimum": 50,
+                  "description": "Hard ceiling. Check ERRORs if cost_cents > this."
+                },
+                "cost_jitter_cents": { "type": "integer", "minimum": 0 },
+                "rate_limit_hours": { "type": "integer", "minimum": 1 },
+                "secret_key": {
+                  "description": "Stripe live-mode secret key. Use ${ENV_VAR} placeholders to source from process.env at runtime.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "automation_card": {
+                  "description": "JSON-encoded automation card details ({number, exp_month, exp_year, cvc, postal}). Use ${ENV_VAR} placeholders to source from process.env at runtime.",
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "performance": {
+      "description": "Lighthouse budget thresholds. A run FAILs if any metric exceeds its budget. Omit a field to skip that budget.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lcp_ms": {
+          "description": "Largest Contentful Paint, max ms. Typical: 2500 good, 4000 poor.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "cls": {
+          "description": "Cumulative Layout Shift, max. Typical: 0.1 good, 0.25 poor.",
+          "type": "number",
+          "minimum": 0
+        },
+        "tbt_ms": {
+          "description": "Total Blocking Time, max ms. Typical: 200 good, 600 poor.",
+          "type": "number",
+          "minimum": 0
+        },
+        "a11y_score": {
+          "description": "Minimum Lighthouse accessibility score (0-100).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "seo_score": {
+          "description": "Minimum Lighthouse SEO score (0-100).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "performance_score": {
+          "description": "Minimum Lighthouse performance score (0-100).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "bundle_budget": {
+          "description": "Static-analysis bundle size budget. Parses consumer build output (Next .next/static/chunks, Astro dist/_astro, Vite dist/assets) and FAILs when totals exceed declared byte caps.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "js_bytes": { "type": "integer", "exclusiveMinimum": 0 },
+            "css_bytes": { "type": "integer", "exclusiveMinimum": 0 },
+            "per_route": {
+              "description": "Optional per-route overrides (route path → budget). Useful when a single route is known-heavier than the default (e.g., an admin dashboard).",
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "js_bytes": { "type": "integer", "exclusiveMinimum": 0 },
+                  "css_bytes": { "type": "integer", "exclusiveMinimum": 0 }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "auth": {
+      "description": "Authentication flow for protected routes. Credentials are provided directly as strings; consumers should supply them via the ${ENV_VAR} interpolation mechanism so secrets never land in the manifest file itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "email", "password", "login_url", "success_selector"],
+      "properties": {
+        "type": { "enum": ["cognito", "form"] },
+        "email": {
+          "description": "Login email (or username). Use ${ENV_VAR} placeholders to source from process.env at runtime; never commit a real value.",
+          "type": "string",
+          "minLength": 1
+        },
+        "password": {
+          "description": "Login password. Use ${ENV_VAR} placeholders to source from process.env at runtime; never commit a real value.",
+          "type": "string",
+          "minLength": 1
+        },
+        "login_url": {
+          "description": "Path (relative to base_url) where the login form lives.",
+          "type": "string",
+          "pattern": "^/"
+        },
+        "success_selector": {
+          "description": "Playwright locator that exists post-login. Absence means login failed.",
+          "type": "string",
+          "minLength": 1
+        },
+        "protected_routes": {
+          "description": "Subset of routes[] that require auth. Other routes run unauthenticated. Default: all routes. When auth.persist_session is true, every entry here is auto-promoted into the effective route set so authenticated mount-time errors are caught even if the route was forgotten in routes[].",
+          "type": "array",
+          "items": { "type": "string", "pattern": "^/" }
+        },
+        "persist_session": {
+          "description": "When true, the orchestrator runs the auth flow ONCE before the per-route loop, captures storageState, and seeds every subsequent route capture with it. This is what makes authenticated routes (anything in protected_routes or behind a redirect-to-login) actually reach their post-login state — a precondition for any check that needs to observe authenticated UI (console-errors mount-time exceptions chief among them). The auth-flow check SKIPs (with a note) when this is true, since its job is already done by the orchestrator.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "forms": {
+      "description": "Form submission checks. Declared per-form; the check navigates, fills, and optionally submits.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "submit_mode"],
+        "properties": {
+          "path": { "type": "string", "pattern": "^/" },
+          "submit_mode": {
+            "description": "'skip' = fill only, do not submit (prod-safe). 'submit' = fill + submit + assert post-submit state. 'dry' = fill + click submit in test mode (backend expected to no-op).",
+            "enum": ["skip", "submit", "dry"]
+          },
+          "fields": {
+            "description": "Mapping of form field selector → value to fill. Values support ${ENV_VAR} interpolation for secrets sourced from process.env.",
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "expect_after_submit": {
+            "description": "Selector that must appear (or URL path that must be navigated to) after submission. Only required when submit_mode != 'skip'.",
+            "type": ["string", "null"]
+          }
+        }
+      }
+    },
+    "visual_regression": {
+      "description": "Visual regression check configuration.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "threshold": {
+          "description": "Fraction of pixels allowed to differ (0.0 - 1.0). Default 0.2.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.2
+        },
+        "baseline_dir": {
+          "description": "Path (relative to consumer repo root) where baseline PNGs are committed. Default '.verify/baselines'.",
+          "type": "string",
+          "default": ".verify/baselines"
+        },
+        "mask_selectors": {
+          "description": "CSS selectors to blank out before diffing (for dynamic regions: dates, counters, user avatars).",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "crawl": {
+      "description": "Bounded sitemap crawl instead of (or in addition to) explicit routes[]. Politeness and hard caps are REQUIRED.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sitemap_url": {
+          "description": "URL to sitemap.xml. Null disables sitemap crawl (use routes[] only).",
+          "type": ["string", "null"],
+          "format": "uri"
+        },
+        "max_depth": {
+          "description": "Max link-follow depth from root. 0 = root only, 1 = one hop. Hard ceiling 3.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "default": 1
+        },
+        "max_pages": {
+          "description": "Hard cap on total pages visited. Default 20.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 20
+        },
+        "rate_limit_rps": {
+          "description": "Maximum requests per second per host. Default 2 (polite).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 20,
+          "default": 2
+        }
+      }
+    },
+    "diagnosis": {
+      "description": "AI-assisted failure diagnosis. When enabled, spawns the local Claude CLI per FAILing check and attaches the model's root-cause analysis to the report. Advisory only — never replaces the finding. Cached on disk by failure fingerprint for 7 days.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "max_per_run": {
+          "description": "Hard cap on fresh diagnoses spawned per run. Cache hits don't count. Default 10.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 10
+        },
+        "concurrency": {
+          "description": "Concurrent Claude CLI processes. Default 3.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 3
+        },
+        "cache_ttl_days": {
+          "description": "Days to hold a diagnosis before re-spawning. Default 7.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90,
+          "default": 7
+        },
+        "model": {
+          "description": "Claude model ID override. Defaults to claude-opus-4-6.",
+          "type": "string"
+        }
+      }
+    },
+    "timeouts": {
+      "description": "Overrides for default timeouts. Defaults: per_check_ms=30000, per_route_ms=60000, per_run_ms=600000.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "per_check_ms": { "type": "integer", "exclusiveMinimum": 0 },
+        "per_route_ms": { "type": "integer", "exclusiveMinimum": 0 },
+        "per_run_ms": { "type": "integer", "exclusiveMinimum": 0 }
+      }
+    },
+    "api": {
+      "description": "Backend API contract validation. Each contract references an OpenAPI 3.x spec (URL or local path) plus a set of probes that execute and validate against the declared response schemas.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contracts"],
+      "properties": {
+        "contracts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["spec_url", "probes"],
+            "properties": {
+              "spec_url": {
+                "description": "URL or local filesystem path to an OpenAPI 3.x JSON/YAML document. $refs are resolved at load time.",
+                "type": "string",
+                "minLength": 1
+              },
+              "base_url": {
+                "description": "Optional override origin for probe requests. If omitted, spec.servers[0].url is used, falling back to the page origin.",
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https?://[^/]+(:[0-9]+)?$"
+              },
+              "headers": {
+                "description": "Extra headers (e.g., Authorization) included on every probe request in this contract.",
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              },
+              "probes": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["method", "path"],
+                  "properties": {
+                    "method": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] },
+                    "path": { "type": "string", "pattern": "^/" },
+                    "expect_status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                    "body": {
+                      "description": "Request body. Object = sent as JSON (content-type application/json added unless already set); string = sent verbatim.",
+                      "oneOf": [{ "type": "object" }, { "type": "string" }]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tier_overrides": {
+      "description": "Per-check business-impact tier override. Each check declares a default tier at authoring time; consumers use this to escalate or downgrade severity for their context. Applied when stamping CheckResult.tier in the orchestrator.",
+      "type": "object",
+      "additionalProperties": {
+        "enum": ["P0", "P1", "P2", "P3", "P4"]
+      }
+    },
+    "suppressions": {
+      "description": "Explicit, auditable exceptions to check results. Every entry requires a reason. No silent filtering.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check_id", "pattern", "reason"],
+        "properties": {
+          "check_id": {
+            "description": "Check ID the suppression applies to (e.g., 'console-errors').",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "env": {
+            "description": "Optional env scope — when set, this suppression only applies under the matching env name (e.g., 'prod_admin'). Omit to apply across all envs. Matches manifest.envs key names.",
+            "type": "string",
+            "minLength": 1
+          },
+          "route": {
+            "description": "Restrict to a specific route path. Omit to apply to all routes.",
+            "type": "string",
+            "pattern": "^/"
+          },
+          "viewport": {
+            "description": "Restrict to a specific viewport.",
+            "enum": ["desktop", "mobile"]
+          },
+          "pattern": {
+            "description": "Substring or /regex/ to match against the issue message. Required.",
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "description": "Human-readable justification. Include a ticket/issue reference if tracked.",
+            "type": "string",
+            "minLength": 10
+          },
+          "expires": {
+            "description": "ISO-8601 date after which the suppression auto-expires (forces reconsideration). Recommended.",
+            "type": "string",
+            "format": "date"
+          }
+        }
+      }
+    }
+  }
+}

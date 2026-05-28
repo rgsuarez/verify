@@ -1,0 +1,46 @@
+{
+  "version": "1",
+  "project_id": "my-static-site",
+  "site": {
+    "name": "Example Static Site",
+    "description": "A representative static marketing site."
+  },
+  "envs": {
+    "prod": { "base_url": "https://example.com" }
+  },
+  "routes": ["/", "/services", "/about", "/contact", "/gallery"],
+  "viewports": ["desktop", "mobile"],
+  "consent": {
+    "selector": "#cookie-accept, button:has-text('Accept')",
+    "wait_ms": 2000,
+    "required": false
+  },
+  "expectations": {
+    "forbidden_text": ["{{", "undefined"],
+    "cache_headers": {
+      "hashed_min_max_age_seconds": 31536000,
+      "unhashed_min_max_age_seconds": 3600
+    },
+    "dependency_cve": {
+      "max_severity": "high",
+      "ignore_dev": true
+    },
+    "retire_js": {
+      "severity_threshold": "high"
+    }
+  },
+  "performance": {
+    "lcp_ms": 4000,
+    "cls": 0.1,
+    "a11y_score": 90,
+    "seo_score": 90
+  },
+  "forms": [
+    { "path": "/contact", "submit_mode": "skip", "expect_after_submit": null }
+  ],
+  "visual_regression": {
+    "enabled": true,
+    "threshold": 0.2,
+    "baseline_dir": ".verify/baselines"
+  }
+}

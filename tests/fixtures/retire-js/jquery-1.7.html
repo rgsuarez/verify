@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>retire-js fixture — vulnerable jQuery 1.7.0</title>
+    <!--
+      Fixture for retire-js check. Loads jQuery 1.7.0 from the canonical
+      jQuery CDN — retire.js's bundled signature DB matches this exact
+      version against multiple CVEs (CVE-2012-6708, CVE-2015-9251, etc.).
+      Used in future e2e tests that exercise the live scan path. Unit
+      tests mock retire-scan and do not load this file.
+    -->
+    <script src="https://code.jquery.com/jquery-1.7.0.min.js"></script>
+  </head>
+  <body>
+    <main><h1>retire-js fixture: vulnerable jQuery</h1></main>
+  </body>
+</html>

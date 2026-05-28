@@ -1,0 +1,96 @@
+{
+  "name": "@rgsuarez/verify",
+  "version": "0.1.0",
+  "description": "Post-deployment web QA gate. Single manifest. Frozen report contract. AI-diagnosed failures.",
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "verify": "./bin/verify"
+  },
+  "main": "./dist/lib.js",
+  "types": "./dist/lib.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/lib.d.ts",
+      "import": "./dist/lib.js"
+    },
+    "./schemas/manifest": "./schemas/manifest.schema.json",
+    "./schemas/report": "./schemas/report.schema.json"
+  },
+  "files": [
+    "bin/",
+    "dist/",
+    "schemas/",
+    "templates/",
+    "examples/",
+    "LICENSE",
+    "LICENSES/",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "prebuild": "node scripts/build-notices.mjs",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-fixtures.mjs",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" && prettier --check \"src/**/*.ts\" \"schemas/*.json\"",
+    "lint:fix": "prettier --write \"src/**/*.ts\" \"schemas/*.json\" && eslint --fix \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "test": "vitest run --coverage",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "@apidevtools/swagger-parser": "^12.1.0",
+    "@aws-crypto/sha256-js": "^5.2.0",
+    "@aws-sdk/credential-provider-node": "^3.972.36",
+    "@axe-core/playwright": "^4.11.1",
+    "@modelcontextprotocol/sdk": "^0.5.0",
+    "@smithy/protocol-http": "^5.3.14",
+    "@smithy/signature-v4": "^5.3.14",
+    "@smithy/types": "^4.14.1",
+    "@types/better-sqlite3": "^7.6.13",
+    "better-sqlite3": "^12.9.0",
+    "playwright": "^1.48.0",
+    "retire": "^5.4.2",
+    "source-map": "^0.7.6",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@typescript-eslint/eslint-plugin": "^7.18.0",
+    "@typescript-eslint/parser": "^7.18.0",
+    "@vitest/coverage-v8": "^2.1.0",
+    "eslint": "^8.57.0",
+    "eslint-plugin-import": "^2.29.1",
+    "pdf-lib": "^1.17.1",
+    "prettier": "^3.3.3",
+    "typescript": "^5.5.4",
+    "vitest": "^2.1.0"
+  },
+  "keywords": [
+    "qa",
+    "qc",
+    "ci",
+    "testing",
+    "playwright",
+    "post-deploy",
+    "deploy-verification",
+    "e2e",
+    "web",
+    "smoke-test"
+  ],
+  "homepage": "https://rgsuarez.github.io/verify",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rgsuarez/verify.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rgsuarez/verify/issues"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "verify": {
+      "command": "npx",
+      "args": ["verify", "mcp"],
+      "description": "Post-deploy web QA/QC. Run `verify_run` after any deploy. Tools: verify_run, verify_get_latest_report, verify_list_runs, verify_update_baselines."
+    }
+  }
+}
