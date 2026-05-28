@@ -56,7 +56,7 @@
     "@smithy/types": "^4.14.1",
     "@types/better-sqlite3": "^7.6.13",
     "better-sqlite3": "^12.9.0",
-    "playwright": "^1.48.0",
+    "playwright": "^1.60.0",
     "retire": "^5.4.2",
     "source-map": "^0.7.6",
     "zod": "^3.23.8"
