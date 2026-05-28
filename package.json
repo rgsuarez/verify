@@ -59,7 +59,7 @@
     "playwright": "^1.48.0",
     "retire": "^5.4.2",
     "source-map": "^0.7.6",
-    "zod": "^3.23.8"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
