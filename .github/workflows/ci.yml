@@ -23,7 +23,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: build (${{ matrix.os }} / node ${{ matrix.node }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -51,7 +51,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: test (${{ matrix.os }} / node ${{ matrix.node }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
